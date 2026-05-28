@@ -1,9 +1,9 @@
 module github.com/theNeuralHorizon/sentinel/apps/scanner
 
-go 1.22
+go 1.23
 
 require (
-	github.com/go-chi/chi/v5 v5.1.0
+	github.com/go-chi/chi/v5 v5.3.0
 	github.com/google/uuid v1.6.0
 	github.com/rs/zerolog v1.33.0
 )
