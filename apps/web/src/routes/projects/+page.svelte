@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, getToken } from "$lib/api";
+  import { api } from "$lib/api";
   import NavIcon from "$lib/components/NavIcon.svelte";
 
   type Project = { id: string; slug: string; name: string; description?: string; createdAt: string };
@@ -27,16 +27,7 @@
     busy = true;
     banner = null;
     try {
-      const token = getToken();
-      const res = await fetch("http://localhost:4000/v1/projects", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(createForm),
-      });
-      if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+      await api.createProject(createForm);
       banner = { kind: "ok", text: `Project ${createForm.slug} created.` };
       createForm = { slug: "", name: "", repoUrl: "" };
       await load();

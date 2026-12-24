@@ -36,8 +36,8 @@
   }
 </script>
 
-<div class="min-h-screen grid grid-cols-[260px_1fr]">
-  <aside class="sticky top-0 h-screen border-r border-[var(--color-border)] bg-[color-mix(in_oklch,var(--color-bg)_92%,transparent)] backdrop-blur-md px-5 pt-6 pb-5 flex flex-col gap-8">
+<div class="min-h-screen grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)]">
+  <aside class="md:sticky md:top-0 md:h-screen border-b md:border-b-0 md:border-r border-[var(--color-border)] bg-[color-mix(in_oklch,var(--color-bg)_92%,transparent)] backdrop-blur-md px-5 pt-6 pb-5 flex flex-col gap-4 md:gap-8">
     <!-- Brand -->
     <a href="/" class="flex items-center gap-3 group">
       <span class="p-1.5 rounded-[var(--radius-md)] bg-[var(--color-surface-2)] border border-[var(--color-border)] group-hover:border-[var(--color-brand-dim)] transition-colors">
@@ -81,7 +81,7 @@
     </div>
   </aside>
 
-  <main class="p-8 max-w-[1400px] w-full fade-in">
+  <main class="p-4 md:p-8 min-w-0 max-w-[1400px] w-full fade-in">
     {@render children()}
   </main>
 </div>
