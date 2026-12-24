@@ -35,6 +35,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface Policy {
+  id: string;
+  slug: string;
+  name: string;
+  enabled: boolean;
+  rules: { conditions: Array<{ field: string; op: string; value: unknown }>; action: string };
+  tags?: string[];
+}
+
 export const api = {
   async devLogin(username: string, role: "admin" | "analyst" | "viewer" = "analyst") {
     const res = await fetch(`${API_BASE}/v1/auth/token`, {
@@ -55,6 +64,11 @@ export const api = {
   }>(`/v1/metrics/summary`),
 
   listProjects: () => request<{ projects: Array<{ id: string; slug: string; name: string; description?: string; createdAt: string }> }>(`/v1/projects`),
+
+  createProject: (body: { slug: string; name: string; repoUrl: string }) =>
+    request<unknown>(`/v1/projects`, { method: "POST", body: JSON.stringify(body) }),
+
+  listPolicies: () => request<{ policies: Policy[] }>(`/v1/policies`),
 
   getProject: (slug: string) => request<{ project: Record<string, unknown> }>(`/v1/projects/${slug}`),
 

@@ -1,30 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getToken } from "$lib/api";
+  import { api, type Policy } from "$lib/api";
   import NavIcon from "$lib/components/NavIcon.svelte";
-
-  type Policy = {
-    id: string;
-    slug: string;
-    name: string;
-    enabled: boolean;
-    rules: { conditions: Array<{ field: string; op: string; value: unknown }>; action: string };
-    tags?: string[];
-  };
 
   let policies = $state<Policy[]>([]);
   let loading = $state(true);
 
   async function load(): Promise<void> {
     try {
-      const token = getToken();
-      const res = await fetch("http://localhost:4000/v1/policies", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const body = (await res.json()) as { policies: Policy[] };
-        policies = body.policies;
-      }
+      const res = await api.listPolicies();
+      policies = res.policies;
+    } catch (err) {
+      console.error("Failed to load policies", err);
     } finally {
       loading = false;
     }
