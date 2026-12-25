@@ -9,7 +9,7 @@
   <a href="https://github.com/theNeuralHorizon/sentinel/actions/workflows/ci.yml"><img src="https://github.com/theNeuralHorizon/sentinel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/theNeuralHorizon/sentinel/actions/workflows/security.yml"><img src="https://github.com/theNeuralHorizon/sentinel/actions/workflows/security.yml/badge.svg" alt="Security"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License"></a>
-  <img src="https://img.shields.io/badge/tests-55%20bun%20%2B%208%20go-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-65%20bun%20%2B%2010%20go-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/runtime-Bun%201.3-yellow?logo=bun" alt="Bun">
   <img src="https://img.shields.io/badge/ui-SvelteKit%205-FF3E00?logo=svelte&logoColor=white" alt="SvelteKit">
   <img src="https://img.shields.io/badge/SBOM-CycloneDX%201.6%20%7C%20SPDX%203.0-blue" alt="SBOM">
@@ -38,6 +38,10 @@
 - [Roadmap & status](#roadmap--status)
 - [Documentation index](#documentation-index)
 - [License & sources](#license--sources)
+
+![Sentinel dashboard with the demo data loaded: 3 projects, 4 open vulnerabilities and the average project risk](docs/dashboard.png)
+
+*The dashboard after step 3 of the [Quickstart](#quickstart-5-minutes), with the demo data.*
 
 ---
 
@@ -96,7 +100,6 @@ flowchart TB
     PG[("Postgres 17<br/>+ pgvector")]:::data
     DF[("Dragonfly<br/>cache / RL")]:::data
     NATS[("NATS JetStream<br/>events")]:::data
-    S3[("MinIO<br/>artifacts")]:::data
   end
 
   subgraph AI["🧠  AI & embeddings"]
@@ -125,7 +128,6 @@ flowchart TB
   ANLZ -- "UPDATE ai_risk_score" --> PG
   ANLZ -- "INSERT proposed" --> PG
 
-  SCAN -- "SBOM artifact" --> S3
   SCAN -- "CycloneDX 1.6" --> API
 
   API -- "webhook" --> N8N
@@ -366,7 +368,6 @@ Every arrow is a `FOREIGN KEY ... ON DELETE CASCADE`. Every `jsonb` field has a 
 | Relational + vectors | **Postgres 17 + pgvector** | Transactional consistency between components and their embeddings; HNSW is fast enough for hundreds of millions of rows |
 | Cache / rate limit | **Dragonfly** | 25× Redis throughput on the same wire protocol · snapshot-based persistence |
 | Events | **NATS JetStream** | Lightweight at-least-once · cleanly audited per-subject · survives broker restarts |
-| Object storage | **MinIO** | S3-compatible · optional but simplifies artifact capture (SBOM JSON, logs) |
 
 ### AI
 
@@ -440,13 +441,13 @@ cd sentinel
 cp .env.example .env
 # Optional: add ANTHROPIC_API_KEY=sk-ant-... to .env
 
-# 2. Bring up the full stack (Postgres, Dragonfly, NATS, MinIO, n8n, scanner, analyzer, api, web, otel)
+# 2. Bring up the full stack (Postgres, Dragonfly, NATS, n8n, scanner, analyzer, api, web, otel)
 docker compose up -d
 
-# 3. Apply the schema (first run only) + seed demo data
-docker compose exec -T postgres psql -U sentinel -d sentinel \
-  < packages/db/migrations/0000_init.sql
-docker compose exec -T api bun run //app/scripts/seed.ts
+# 3. Wait until the API has created its tables, then load the demo data
+until curl -sf http://localhost:4000/readyz; do sleep 1; done
+bun install
+bun run scripts/seed.ts
 
 # 4. Verify the whole stack end-to-end (18 live assertions)
 bun run scripts/verify.ts
@@ -471,8 +472,8 @@ flowchart LR
   classDef int  fill:#0d1628,stroke:#aee571,color:#eafbd6
   classDef e2e  fill:#1b0d0d,stroke:#ff7676,color:#ffe0e0
 
-  U1["Unit · 55 Bun tests<br/>bun test"]:::unit
-  U2["Unit · 8 Go tests<br/>go test ./..."]:::unit
+  U1["Unit · 58 Bun tests<br/>+ 7 dashboard tests"]:::unit
+  U2["Unit · 10 Go tests<br/>go test ./..."]:::unit
   U3["Typecheck · strict<br/>bun x tsc --noEmit"]:::unit
   I1["Integration · Postgres<br/>apply 0000_init.sql<br/>→ seed.ts"]:::int
   I2["Build matrix · 4 images<br/>docker buildx"]:::int
@@ -488,8 +489,9 @@ flowchart LR
 ### Unit + integration (local)
 
 ```bash
-bun test                              # 55 Bun tests
-cd apps/scanner && go test ./...      # 8 Go tests
+bun test packages apps/api apps/cli   # 58 Bun tests
+(cd apps/web && bun run test)         # 7 dashboard tests
+cd apps/scanner && go test ./...      # 10 Go tests
 (cd apps/api && bun x tsc --noEmit)   # strict typecheck
 ```
 
@@ -574,7 +576,7 @@ bun --cwd apps/web      dev    # Web on :5173
 cd apps/scanner && go run ./cmd/scanner   # Go scanner on :4100
 ```
 
-Preferred loop is **HMR on the web + Docker for everything else**: `docker compose up -d postgres dragonfly nats minio n8n otel-collector scanner analyzer api` then `bun --cwd apps/web dev` locally.
+Preferred loop is **HMR on the web + Docker for everything else**: `docker compose up -d postgres dragonfly nats n8n otel-collector scanner analyzer api` then `bun --cwd apps/web dev` locally.
 
 **Agent contributions:** see [CLAUDE.md](CLAUDE.md) for hard rules (don't bypass JWT, update all 4 enum locations together, etc.) and [CONTRIBUTING.md](CONTRIBUTING.md) for the human version.
 
@@ -582,7 +584,7 @@ Preferred loop is **HMR on the web + Docker for everything else**: `docker compo
 
 ## Roadmap & status
 
-- **v0.1.x (now)** — everything above, shipping with 63 tests + full CI
+- **v0.1.x (now)** — everything above, shipping with 75 tests + full CI
 - **v0.2** — syft library integration · Cargo/Maven/container scanners · live OSV mirror · Voyage-3 embedder · SPDX 3.0 export
 - **v0.3** — OIDC/SAML · multi-tenant RBAC · audit log export (SIEM-ready) · Slack app with interactive approvals
 - **v0.4** — confidence-gated auto-dispatch · outcome learning · drift budgets

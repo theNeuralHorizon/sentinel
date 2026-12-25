@@ -22,12 +22,35 @@ export function getToken(): string | null {
   return _token;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// Pages load their data in parallel, so they share one login.
+let _login: Promise<string | null> | null = null;
+
+function login(): Promise<string | null> {
+  _login ??= api
+    .devLogin("analyst", "analyst")
+    .catch(() => null)
+    .finally(() => {
+      _login = null;
+    });
+  return _login;
+}
+
+async function send(path: string, init: RequestInit | undefined, token: string | null): Promise<Response> {
   const headers = new Headers(init?.headers);
   headers.set("Content-Type", "application/json");
-  const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  return fetch(`${API_BASE}${path}`, { ...init, headers });
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken() ?? (browser ? await login() : null);
+  let res = await send(path, init, token);
+  if (res.status === 401) {
+    // The saved token has expired. Another request may already have replaced it.
+    const current = getToken();
+    const fresh = current !== token ? current : await login();
+    if (fresh) res = await send(path, init, fresh);
+  }
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`API ${res.status}: ${body}`);
@@ -108,15 +131,16 @@ export interface WsMessage {
 
 export function openWs(topics: string[], onMessage: (m: WsMessage) => void): { close(): void } {
   if (!browser) return { close() {} };
-  const token = getToken();
-  if (!token) return { close() {} };
-  const url = `${WS_BASE}?token=${encodeURIComponent(token)}&topics=${encodeURIComponent(topics.join(","))}`;
   let ws: WebSocket | null = null;
   let retries = 0;
   let closed = false;
 
-  const connect = () => {
-    ws = new WebSocket(url);
+  const connect = async () => {
+    const token = getToken() ?? (await login());
+    if (!token || closed) return;
+    ws = new WebSocket(
+      `${WS_BASE}?token=${encodeURIComponent(token)}&topics=${encodeURIComponent(topics.join(","))}`,
+    );
     ws.onmessage = (evt) => {
       try {
         onMessage(JSON.parse(evt.data as string) as WsMessage);
@@ -128,11 +152,11 @@ export function openWs(topics: string[], onMessage: (m: WsMessage) => void): { c
       if (closed) return;
       retries += 1;
       const delay = Math.min(30_000, 1000 * 2 ** retries);
-      setTimeout(connect, delay);
+      setTimeout(() => void connect(), delay);
     };
   };
 
-  connect();
+  void connect();
   return {
     close() {
       closed = true;

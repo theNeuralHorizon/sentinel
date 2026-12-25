@@ -31,6 +31,28 @@ describe("api base URL", () => {
     expect(JSON.parse(init.body)).toEqual(project);
   });
 
+  it("logs in once and retries when the saved token has expired", async () => {
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/v1/auth/token")) return Response.json({ token: "fresh" });
+      const sent = new Headers(init.headers).get("authorization");
+      return sent === "Bearer fresh"
+        ? Response.json({ policies: [], projects: [] })
+        : new Response("unauthorized", { status: 401 });
+    });
+    const { api, setToken } = await import("./api");
+    setToken("expired");
+    await Promise.all([api.listPolicies(), api.listProjects()]);
+    const logins = fetchMock.mock.calls.filter(([url]) => url.endsWith("/v1/auth/token"));
+    expect(logins).toHaveLength(1);
+  });
+
+  it("reports the 401 when logging in is refused", async () => {
+    fetchMock.mockImplementation(async () => new Response("unauthorized", { status: 401 }));
+    const { api } = await import("./api");
+    await expect(api.listPolicies()).rejects.toThrow("API 401");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("surfaces API failures", async () => {
     fetchMock.mockImplementation(async () => new Response("nope", { status: 500 }));
     const { api } = await import("./api");

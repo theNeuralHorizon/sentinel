@@ -13,13 +13,15 @@ describe("ComponentSchema", () => {
     expect(c.directDependents).toEqual([]);
   });
 
-  it("rejects empty name or version", () => {
+  it("rejects an empty name", () => {
     expect(() =>
       ComponentSchema.parse({ ecosystem: "npm", name: "", version: "1.0.0", purl: "pkg:npm/-@1.0.0" }),
     ).toThrow();
-    expect(() =>
-      ComponentSchema.parse({ ecosystem: "npm", name: "x", version: "", purl: "pkg:npm/x@" }),
-    ).toThrow();
+  });
+
+  it("accepts a dependency whose version is not pinned", () => {
+    const c = ComponentSchema.parse({ ecosystem: "npm", name: "x", version: "", purl: "pkg:npm/x@" });
+    expect(c.version).toBe("");
   });
 
   it("rejects bad ecosystems", () => {
@@ -46,7 +48,6 @@ describe("ScanResultSchema", () => {
       scanId: "11111111-1111-1111-1111-111111111111",
       status: "completed",
       componentCount: 1,
-      vulnCount: 0,
       components: [
         {
           ecosystem: "npm",

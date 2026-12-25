@@ -18,6 +18,23 @@ const adapter =
       })
     : adapterNode({ out: "build", precompress: true });
 
+// "https:" and "wss:" cover a deployed API. An API on plain http, such as the
+// Docker one on localhost:4000, has to be named or the browser blocks every call.
+const plainHttpApi = [
+  process.env.VITE_PUBLIC_API_URL ?? "http://localhost:4000",
+  process.env.VITE_PUBLIC_WS_URL ?? "ws://localhost:4000/ws",
+]
+  .map((url) => new URL(url))
+  .filter((url) => url.protocol === "http:" || url.protocol === "ws:")
+  .map((url) => `${url.protocol}//${url.host}`);
+
+/** @typedef {NonNullable<NonNullable<import('@sveltejs/kit').KitConfig['csp']>['directives']>} Csp */
+
+// SvelteKit's type leaves out "wss:", which browsers do accept.
+const connectSrc = /** @type {NonNullable<Csp['connect-src']>} */ (
+  /** @type {unknown} */ (["self", "https:", "wss:", ...plainHttpApi])
+);
+
 /** @type {import('@sveltejs/kit').Config} */
 export default {
   preprocess: vitePreprocess(),
@@ -32,7 +49,7 @@ export default {
         "script-src": ["self"],
         "style-src": ["self", "unsafe-inline"],
         "img-src": ["self", "data:"],
-        "connect-src": ["self", "https:", "wss:"],
+        "connect-src": connectSrc,
         "frame-ancestors": ["none"],
         "base-uri": ["self"],
       },

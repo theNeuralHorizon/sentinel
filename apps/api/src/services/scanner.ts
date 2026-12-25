@@ -1,5 +1,5 @@
 import { logger } from "../logger";
-import type { ScanRequest, ScanResult } from "@sentinel/shared";
+import { ScanResultSchema, type ScanRequest, type ScanResult } from "@sentinel/shared";
 
 export class ScannerClient {
   constructor(private readonly baseUrl: string) {}
@@ -16,7 +16,8 @@ export class ScannerClient {
       const text = await res.text();
       throw new Error(`scanner ${res.status}: ${text}`);
     }
-    const body = (await res.json()) as ScanResult;
+    // The scanner is Go, so no compiler checks that both sides agree on the shape.
+    const body = ScanResultSchema.parse(await res.json());
     logger.info(
       { scanId: req.scanId, components: body.componentCount, ms: Math.round(performance.now() - started) },
       "scanner returned result",

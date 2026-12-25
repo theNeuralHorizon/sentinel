@@ -1,5 +1,5 @@
 # docker-compose.yml — Sentinel local development stack
-# Brings up Postgres+pgvector, Dragonfly, NATS, n8n, MinIO, and all Sentinel services.
+# Brings up Postgres+pgvector, Dragonfly, NATS, n8n, and all Sentinel services.
 # Usage:
 #   docker compose up -d           # start everything
 #   docker compose logs -f api     # follow one service
@@ -13,10 +13,6 @@ x-common-env: &common-env
   DATABASE_URL: postgres://sentinel:sentinel@postgres:5432/sentinel
   REDIS_URL: redis://dragonfly:6379/0
   NATS_URL: nats://nats:4222
-  S3_ENDPOINT: http://minio:9000
-  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-sentinel}
-  S3_SECRET_KEY: ${S3_SECRET_KEY:-sentinel-secret}
-  S3_BUCKET: ${S3_BUCKET:-sentinel-artifacts}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-4-7}
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
@@ -72,37 +68,6 @@ services:
       timeout: 3s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-sentinel}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-sentinel-secret}
-    volumes:
-      - minio-data:/data
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 ${S3_ACCESS_KEY:-sentinel} ${S3_SECRET_KEY:-sentinel-secret};
-      mc mb -p local/${S3_BUCKET:-sentinel-artifacts} || true;
-      mc anonymous set download local/${S3_BUCKET:-sentinel-artifacts} || true;
-      exit 0;
-      "
-
   # ---- Automation -----------------------------------------------------------
   n8n:
     image: n8nio/n8n:latest
@@ -141,6 +106,8 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: 4000
       API_JWT_SECRET: ${API_JWT_SECRET:-dev-secret-change-me-in-prod-1234567890}
+      # The analyzer service below does this work, so the API's own copy stays off.
+      ANALYZER_DISABLED: "1"
       N8N_URL: http://n8n:5678
       SCANNER_URL: http://scanner:4100
       ANALYZER_URL: http://analyzer:4200
@@ -216,6 +183,5 @@ volumes:
   postgres-data:
   dragonfly-data:
   nats-data:
-  minio-data:
   n8n-data:
   scanner-work:

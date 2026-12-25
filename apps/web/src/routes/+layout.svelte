@@ -1,24 +1,10 @@
 <script lang="ts">
   import "../app.css";
   import { page } from "$app/stores";
-  import { browser } from "$app/environment";
-  import { api, getToken } from "$lib/api";
-  import { onMount } from "svelte";
   import Logo from "$lib/components/Logo.svelte";
   import NavIcon from "$lib/components/NavIcon.svelte";
 
   let { children } = $props();
-
-  // Best-effort silent dev-login on first mount; the rest of the UI handles
-  // "no API yet" states locally per page.
-  onMount(async () => {
-    if (!browser) return;
-    try {
-      if (!getToken()) await api.devLogin("analyst", "analyst");
-    } catch {
-      /* swallow — pages render their own empty/error states */
-    }
-  });
 
   const nav: Array<{ href: string; label: string; icon: string; badge?: string }> = [
     { href: "/",                label: "Overview",       icon: "dashboard" },

@@ -36,15 +36,15 @@ AUTH=(-H "authorization: Bearer $TOKEN")
 step "3. Overview summary"
 SUMMARY=$(curl -sf "${AUTH[@]}" "$API/v1/metrics/summary")
 PROJECTS=$(echo "$SUMMARY" | jq -r '.overall.projects // 0')
-[[ "$PROJECTS" -ge 0 ]] && pass "summary returns projects=$PROJECTS" || fail "summary"
+[[ "$PROJECTS" -ge 1 ]] && pass "summary returns projects=$PROJECTS" || fail "summary shows no projects (run scripts/seed.ts first)"
 
 step "4. Projects list"
 PROJECTS_COUNT=$(curl -sf "${AUTH[@]}" "$API/v1/projects" | jq '.projects | length')
-[[ "$PROJECTS_COUNT" -ge 0 ]] && pass "projects list works (count=$PROJECTS_COUNT)" || fail "projects list"
+[[ "$PROJECTS_COUNT" -ge 1 ]] && pass "projects list works (count=$PROJECTS_COUNT)" || fail "projects list"
 
 step "5. Policies list"
 POLICIES=$(curl -sf "${AUTH[@]}" "$API/v1/policies" | jq '.policies | length')
-[[ "$POLICIES" -ge 0 ]] && pass "policies list works (count=$POLICIES)" || fail "policies list"
+[[ "$POLICIES" -ge 1 ]] && pass "policies list works (count=$POLICIES)" || fail "policies list"
 
 step "6. Policy dry-run eval"
 EVAL=$(curl -sfX POST "${AUTH[@]}" -H 'content-type: application/json' \
@@ -58,7 +58,7 @@ step "7. Semantic similarity"
 RESULTS=$(curl -sfX POST "${AUTH[@]}" -H 'content-type: application/json' \
   -d '{"query":"logging library","topK":5}' \
   "$API/v1/search/similar" | jq '.results | length')
-[[ "$RESULTS" -ge 0 ]] && pass "similarity returned $RESULTS results" || fail "similarity"
+[[ "$RESULTS" -ge 1 ]] && pass "similarity returned $RESULTS results" || fail "similarity"
 
 step "8. NL query"
 NL=$(curl -sfX POST "${AUTH[@]}" -H 'content-type: application/json' \

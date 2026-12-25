@@ -26,7 +26,8 @@ export type Severity = z.infer<typeof SeveritySchema>;
 export const ComponentSchema = z.object({
   ecosystem: EcosystemSchema,
   name: z.string().min(1),
-  version: z.string().min(1),
+  // Empty when the manifest does not pin one, such as "latest" or "workspace:*".
+  version: z.string(),
   purl: z.string().min(1),
   cpe: z.string().optional(),
   supplier: z.string().optional(),
@@ -72,14 +73,8 @@ export const ScanResultSchema = z.object({
   scanId: z.string().uuid(),
   status: z.enum(["completed", "failed"]),
   componentCount: z.number().int().nonnegative(),
-  vulnCount: z.number().int().nonnegative(),
   components: z.array(ComponentSchema),
-  vulnerabilities: z.array(
-    z.object({
-      componentPurl: z.string(),
-      vuln: VulnerabilityRefSchema,
-    }),
-  ),
+  vulnerabilities: z.array(VulnerabilityRefSchema.extend({ componentPurl: z.string() })),
   sbomFormat: z.enum(["cyclonedx-1.6", "spdx-3.0"]),
   sbomContent: z.string(),
   errorMessage: z.string().optional(),
