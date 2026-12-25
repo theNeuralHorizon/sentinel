@@ -187,8 +187,11 @@ func (d *pyPIDetector) Detect(_ context.Context, root string) ([]Component, erro
 	for _, rel := range candidates {
 		path := filepath.Join(root, rel)
 		b, err := os.ReadFile(path)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		for _, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimSpace(line)
@@ -359,12 +362,15 @@ func (d *mcpDetector) Detect(_ context.Context, root string) ([]Component, error
 	var components []Component
 	for _, rel := range paths {
 		b, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		var cfg mcpConfig
 		if err := json.Unmarshal(b, &cfg); err != nil {
-			continue
+			return nil, fmt.Errorf("parse %s: %w", rel, err)
 		}
 		for name, srv := range cfg.MCPServers {
 			version := srv.Version
