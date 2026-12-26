@@ -97,6 +97,8 @@ Response:
 ```
 Transitions a `proposed` remediation to `queued`, then immediately dispatches to the matching n8n webhook. Returns the updated row including n8n `executionId`.
 
+If the workflow cannot be started, the reply is `502 { "error": "dispatch_failed", "detail": "…" }`, the remediation becomes `failed` and its `errorMessage` says why. Call the same endpoint to send it again. That also works for one left `queued` for over 2 minutes, which happens when the API stops halfway. A remediation that is being sent or was already sent gives `404 { "error": "not_found_or_already_sent" }`.
+
 ## Policies
 
 ### `GET /v1/policies`
