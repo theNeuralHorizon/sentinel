@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -80,10 +81,19 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 		Str("workDir", req.WorkDir).
 		Logger()
 
+	// A folder we cannot read is not a clean one. Every detector treats a missing
+	// file as "nothing to report", so this has to be caught before they run.
+	if info, err := os.Stat(req.WorkDir); err != nil {
+		return nil, fmt.Errorf("cannot scan folder: %w", err)
+	} else if !info.IsDir() {
+		return nil, fmt.Errorf("cannot scan folder: %s is a file", req.WorkDir)
+	}
+
 	ecoFilter := newEcosystemFilter(req.Ecosystems)
 
 	allComponents := make([]Component, 0, 128)
 	seen := make(map[string]struct{})
+	var unread []error
 	for _, d := range e.detectors {
 		if !ecoFilter.allows(string(d.Ecosystem())) {
 			continue
@@ -91,6 +101,7 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 		found, err := d.Detect(ctx, req.WorkDir)
 		if err != nil {
 			logger.Warn().Err(err).Str("ecosystem", string(d.Ecosystem())).Msg("detector failed")
+			unread = append(unread, err)
 			continue
 		}
 		for _, c := range found {
@@ -100,6 +111,10 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 			seen[c.Purl] = struct{}{}
 			allComponents = append(allComponents, c)
 		}
+	}
+
+	if len(unread) > 0 {
+		return nil, fmt.Errorf("could not read every manifest: %w", errors.Join(unread...))
 	}
 
 	// Vulnerability resolution: purely offline today (OSV mirror would plug in

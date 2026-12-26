@@ -68,18 +68,28 @@
           {#each scans as s}
             <tr class="border-t border-[var(--color-border)]">
               <td class="py-2 font-mono text-[var(--color-accent)]">{String(s.id).slice(0, 8)}…</td>
-              <td>{String(s.status)}</td>
-              <td class="tabular-nums">{s.componentCount ?? 0}</td>
-              <td class="tabular-nums">
-                {#if Number(s.criticalCount) > 0}
-                  <SeverityBadge severity="critical" score={Number(s.criticalCount)} />
-                {:else if Number(s.highCount) > 0}
-                  <SeverityBadge severity="high" score={Number(s.highCount)} />
-                {:else}
-                  {s.vulnCount ?? 0}
-                {/if}
-              </td>
-              <td class="text-right tabular-nums">{s.riskScore ?? 0}</td>
+              {#if s.status === "completed"}
+                <td>completed</td>
+                <td class="tabular-nums">{s.componentCount ?? 0}</td>
+                <td class="tabular-nums">
+                  {#if Number(s.criticalCount) > 0}
+                    <SeverityBadge severity="critical" score={Number(s.criticalCount)} />
+                  {:else if Number(s.highCount) > 0}
+                    <SeverityBadge severity="high" score={Number(s.highCount)} />
+                  {:else}
+                    {s.vulnCount ?? 0}
+                  {/if}
+                </td>
+                <td class="text-right tabular-nums">{s.riskScore ?? 0}</td>
+              {:else}
+                <!-- No counts: a zero here would read as a clean result. -->
+                <td colspan="4" class="py-2">
+                  <span class:text-[var(--color-danger)]={s.status === "failed"}>{String(s.status)}</span>
+                  {#if s.errorMessage}
+                    <span class="block text-xs text-[var(--color-fg-muted)] break-words">{String(s.errorMessage)}</span>
+                  {/if}
+                </td>
+              {/if}
             </tr>
           {:else}
             <tr><td colspan="5" class="py-8 text-center text-[var(--color-fg-muted)]">
