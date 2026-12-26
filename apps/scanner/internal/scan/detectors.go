@@ -45,6 +45,7 @@ type npmPackageLock struct {
 		Dev        bool            `json:"dev"`
 		Optional   bool            `json:"optional"`
 		Peer       bool            `json:"peer"`
+		Link       bool            `json:"link"`
 		Dependencies map[string]string `json:"dependencies,omitempty"`
 	} `json:"packages"`
 }
@@ -77,8 +78,14 @@ func (d *npmDetector) Detect(_ context.Context, root string) ([]Component, error
 				rootKey = ""
 				continue
 			}
-			// package-lock key is "node_modules/foo" or "node_modules/@scope/foo".
-			name := strings.TrimPrefix(path, "node_modules/")
+			// The key is where npm puts the package, such as "node_modules/@scope/foo"
+			// or "node_modules/bar/node_modules/foo". A key without node_modules, or
+			// a link to one, is a workspace: the project's own code.
+			at := strings.LastIndex(path, "node_modules/")
+			if at < 0 || pkg.Link {
+				continue
+			}
+			name := path[at+len("node_modules/"):]
 			if name == "" {
 				continue
 			}
@@ -111,6 +118,9 @@ func (d *npmDetector) Detect(_ context.Context, root string) ([]Component, error
 			return nil, fmt.Errorf("parse package.json: %w", err)
 		}
 		for name, ver := range mf.Deps {
+			if strings.HasPrefix(ver, "workspace:") {
+				continue // Another package of the same repository.
+			}
 			ns, pkgName := splitScopedName(name)
 			components = append(components, Component{
 				Ecosystem:    EcosystemNPM,
