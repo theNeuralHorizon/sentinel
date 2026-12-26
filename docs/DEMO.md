@@ -7,7 +7,8 @@ This is the script we use to demo Sentinel to a buyer or engineering lead. It wo
 ```bash
 cp .env.example .env
 docker compose up -d
-docker compose exec -T postgres psql -U sentinel -d sentinel < packages/db/migrations/0000_init.sql
+until curl -sf http://localhost:4000/readyz; do sleep 1; done
+bun install
 bun run scripts/seed.ts
 ```
 
@@ -73,7 +74,7 @@ Click **Approve & Dispatch** on the lodash pr_bump.
 
 > "That just fired a webhook at n8n. n8n is handling the boring part — cloning the repo, bumping the version, opening a PR, tagging the security channel. We don't write that glue, we let n8n own it. Every team has different integrations — Sentinel gives the brain, n8n gives the hands."
 
-Optional: switch to `http://localhost:5678` and show the workflow run in n8n.
+Optional: switch to `http://localhost:5679` and show the workflow run in n8n.
 
 ## 7:00 — The architecture (1-slide)
 

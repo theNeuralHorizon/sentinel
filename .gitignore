@@ -67,7 +67,6 @@ secrets/
 data/postgres/
 data/dragonfly/
 data/nats/
-data/minio/
 
 # Temp
 .turbo/

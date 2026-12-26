@@ -23,15 +23,16 @@ Wait ~30s for Postgres and n8n to finish their first-boot migrations. Check with
 docker compose ps
 ```
 
-You should see `postgres`, `dragonfly`, `nats`, `minio`, `n8n`, `api`, `scanner`, `analyzer`, and `web` all `healthy`.
+You should see `postgres`, `dragonfly`, `nats`, `n8n`, `api`, `scanner`, `analyzer`, and `web` all running.
 
-## 2. Initialise the schema + seed demo data
+## 2. Load the demo data
 
 ```bash
-# First-run only — applies 0000_init.sql
-docker compose exec -T postgres psql -U sentinel -d sentinel < packages/db/migrations/0000_init.sql
+# The API creates its tables on first start. Wait until it is ready.
+until curl -sf http://localhost:4000/readyz; do sleep 1; done
 
 # Seed 3 demo projects, 3 policies, a scan with real vulnerabilities
+bun install
 bun run scripts/seed.ts
 ```
 
@@ -87,7 +88,7 @@ Add to your pipeline:
 
 ## 5. Wire n8n for auto-remediation (optional)
 
-1. Open `http://localhost:5678`.
+1. Open `http://localhost:5679`.
 2. Create a user (first-boot prompt).
 3. Import each workflow from `infra/n8n/workflows/*.json`.
 4. Configure credentials:

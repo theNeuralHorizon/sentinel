@@ -21,7 +21,6 @@ bump.
 | Postgres 17 + pgvector | Relational store. `components.embedding` is a `vector(1024)` with an HNSW index for sub-ms cosine similarity. |
 | Dragonfly | Redis-compatible. Rate limiter, optional cache. 25× throughput of vanilla Redis, drop-in protocol. |
 | NATS JetStream | Event bus. Every state transition publishes to `sentinel.<domain>.<action>`. The API bridges these subjects onto the WebSocket hub. |
-| MinIO | S3-compatible object store for raw SBOM artifacts. |
 | n8n | Self-hostable automation engine. Each `remediation_kind` maps to a workflow named `sentinel-<kind>`. |
 
 ## Request flow

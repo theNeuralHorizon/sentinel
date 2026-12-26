@@ -154,8 +154,8 @@ async function executeScan(args: {
       const byPurl = new Map(inserted.map((r) => [r.purl, r]));
 
       const vulnValues: (typeof schema.vulnerabilities.$inferInsert)[] = [];
-      for (const { componentPurl, vuln } of result.vulnerabilities) {
-        const comp = byPurl.get(componentPurl);
+      for (const vuln of result.vulnerabilities) {
+        const comp = byPurl.get(vuln.componentPurl);
         if (!comp) continue;
         const severity = vuln.severity as Severity;
         const baselineRisk = computeBaselineRisk({

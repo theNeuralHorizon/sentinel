@@ -1,7 +1,13 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "@sentinel/db";
 import { schema } from "@sentinel/db";
-import { analyzeRisk, proposeRemediation, pickDriver, type LlmDriver } from "@sentinel/ai";
+import {
+  analyzeRisk,
+  proposeRemediation,
+  pickDriver,
+  type LlmDriver,
+  type RemediationPlan,
+} from "@sentinel/ai";
 import { logger } from "./logger";
 
 // The risk worker polls for vulnerabilities that haven't been AI-enriched yet
@@ -39,59 +45,13 @@ export function startRiskWorker(cfg: WorkerConfig): () => void {
       });
   }
 
-  async function tick(): Promise<void> {
-    if (cancelled) return;
-    try {
-      const rows = await cfg.db
-        .select({
-          vulnerability: schema.vulnerabilities,
-          component: schema.components,
-        })
-        .from(schema.vulnerabilities)
-        .innerJoin(
-          schema.components,
-          eq(schema.components.id, schema.vulnerabilities.componentId),
-        )
-        .where(
-          and(
-            isNull(schema.vulnerabilities.aiReasoning),
-            eq(schema.vulnerabilities.state, "open"),
-          ),
-        )
-        .limit(cfg.batchSize);
-
-      if (rows.length === 0) {
-        return;
-      }
-      logger.info({ count: rows.length }, "analysing batch");
-
-      await Promise.all(
-        rows.map(async ({ vulnerability, component }) => {
-          await analyseOne({ cfg, driver, vulnerability, component });
-        }),
-      );
-
-      // Recompute scan-level risk_score ONCE per scan touched in this
-      // batch — not once per vulnerability. Yesterday's behaviour fired
-      // a full PERCENTILE_CONT subquery 40+ times per tick.
-      const touchedScans = [...new Set(rows.map((r) => r.vulnerability.scanId))];
-      if (touchedScans.length > 0) {
-        await cfg.db.execute(sql`
-          UPDATE scans s SET risk_score = COALESCE((
-            SELECT ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY ai_risk_score))::int
-            FROM vulnerabilities WHERE scan_id = s.id
-          ), 0)
-          WHERE s.id = ANY(${touchedScans}::uuid[])
-        `);
-      }
-    } catch (err) {
-      logger.error({ err }, "risk worker tick failed");
-    }
-  }
-
   const loop = (async () => {
     while (!cancelled) {
-      await tick();
+      try {
+        await analyseBatch(cfg, driver);
+      } catch (err) {
+        logger.error({ err }, "risk worker tick failed");
+      }
       await new Promise((r) => setTimeout(r, cfg.intervalMs));
     }
   })();
@@ -103,19 +63,66 @@ export function startRiskWorker(cfg: WorkerConfig): () => void {
   };
 }
 
+/** Analyse one batch of vulnerabilities that have not been looked at yet. */
+export async function analyseBatch(
+  cfg: Pick<WorkerConfig, "db" | "batchSize">,
+  driver: LlmDriver | null,
+): Promise<void> {
+  const rows = await cfg.db
+    .select({
+      vulnerability: schema.vulnerabilities,
+      component: schema.components,
+    })
+    .from(schema.vulnerabilities)
+    .innerJoin(
+      schema.components,
+      eq(schema.components.id, schema.vulnerabilities.componentId),
+    )
+    .where(
+      and(
+        isNull(schema.vulnerabilities.aiReasoning),
+        eq(schema.vulnerabilities.state, "open"),
+      ),
+    )
+    .limit(cfg.batchSize);
+
+  if (rows.length === 0) {
+    return;
+  }
+  logger.info({ count: rows.length }, "analysing batch");
+
+  await Promise.all(
+    rows.map(async ({ vulnerability, component }) => {
+      await analyseOne({ db: cfg.db, driver, vulnerability, component });
+    }),
+  );
+
+  // Recompute scan-level risk_score ONCE per scan touched in this
+  // batch — not once per vulnerability. Yesterday's behaviour fired
+  // a full PERCENTILE_CONT subquery 40+ times per tick.
+  const touchedScans = [...new Set(rows.map((r) => r.vulnerability.scanId))];
+  if (touchedScans.length > 0) {
+    await cfg.db.execute(sql`
+      UPDATE scans s SET risk_score = COALESCE((
+        SELECT ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY ai_risk_score))::int
+        FROM vulnerabilities WHERE scan_id = s.id
+      ), 0)
+      WHERE ${inArray(sql`s.id`, touchedScans)}
+    `);
+  }
+}
+
 async function analyseOne({
-  cfg,
+  db,
   driver,
   vulnerability,
   component,
 }: {
-  cfg: WorkerConfig;
+  db: Database;
   driver: LlmDriver | null;
   vulnerability: typeof schema.vulnerabilities.$inferSelect;
   component: typeof schema.components.$inferSelect;
 }): Promise<void> {
-  const db = cfg.db;
-
   let ai_risk_score = vulnerability.aiRiskScore ?? 0;
   let exploitability = "theoretical";
   let business_impact = "moderate";
@@ -153,62 +160,62 @@ async function analyseOne({
     reasoning = fallbackReasoning(vulnerability, component);
   }
 
-  await db
-    .update(schema.vulnerabilities)
-    .set({
-      aiRiskScore: ai_risk_score,
-      exploitability,
-      businessImpact: business_impact,
-      aiReasoning: reasoning,
-    })
-    .where(eq(schema.vulnerabilities.id, vulnerability.id));
-
-  // Scan-level risk_score is recomputed once per batch in tick(),
-  // not per vulnerability. With concurrency=4 and batchSize=10, that
-  // dropped from up to 40 redundant PERCENTILE_CONT subqueries down
-  // to one parameterised UPDATE.
-
   // Propose remediation if fix is available OR severity >= high.
   const shouldPropose =
     vulnerability.fixedVersions.length > 0 ||
     vulnerability.severity === "critical" ||
     vulnerability.severity === "high";
-  if (!shouldPropose) return;
 
-  try {
-    let plan;
+  let plan: RemediationPlan | null = null;
+  if (shouldPropose) {
+    plan = fallbackPlan(vulnerability);
     if (driver) {
-      plan = await proposeRemediation(
-        {
-          advisoryId: vulnerability.advisoryId,
-          severity: vulnerability.severity,
-          aiRiskScore: ai_risk_score,
-          exploitability,
-          componentName: component.name,
-          componentVersion: component.version,
-          componentEcosystem: component.ecosystem,
-          fixedVersions: vulnerability.fixedVersions,
-          licenseRisk: component.licenseRisk,
-          hasSlack: true,
-          hasPagerDuty: true,
-          hasIssueTracker: true,
-        },
-        { driver },
-      );
-    } else {
-      plan = {
-        kind: vulnerability.fixedVersions.length > 0 ? "pr_bump" : "issue_ticket",
-        requires_approval: true,
-        parameters:
-          vulnerability.fixedVersions.length > 0
-            ? { target_version: vulnerability.fixedVersions[0] }
-            : { severity: vulnerability.severity },
-        reasoning: "Deterministic fallback remediation planner.",
-      } as const;
+      try {
+        plan = await proposeRemediation(
+          {
+            advisoryId: vulnerability.advisoryId,
+            severity: vulnerability.severity,
+            aiRiskScore: ai_risk_score,
+            exploitability,
+            componentName: component.name,
+            componentVersion: component.version,
+            componentEcosystem: component.ecosystem,
+            fixedVersions: vulnerability.fixedVersions,
+            licenseRisk: component.licenseRisk,
+            hasSlack: true,
+            hasPagerDuty: true,
+            hasIssueTracker: true,
+          },
+          { driver },
+        );
+      } catch (err) {
+        logger.warn({ err, vuln: vulnerability.id }, "LLM remediation failed, falling back");
+      }
     }
-    if (plan.kind === "none") return;
+  }
 
-    await db.insert(schema.remediations).values({
+  // Both writes land together, and only for the first worker to get here. A
+  // crash cannot leave an analysed vulnerability without its remediation, and
+  // two workers on the same row cannot propose it twice.
+  await db.transaction(async (tx) => {
+    const claimed = await tx
+      .update(schema.vulnerabilities)
+      .set({
+        aiRiskScore: ai_risk_score,
+        exploitability,
+        businessImpact: business_impact,
+        aiReasoning: reasoning,
+      })
+      .where(
+        and(
+          eq(schema.vulnerabilities.id, vulnerability.id),
+          isNull(schema.vulnerabilities.aiReasoning),
+        ),
+      )
+      .returning({ id: schema.vulnerabilities.id });
+    if (claimed.length === 0 || !plan || plan.kind === "none") return;
+
+    await tx.insert(schema.remediations).values({
       vulnerabilityId: vulnerability.id,
       kind: plan.kind,
       state: "proposed",
@@ -217,9 +224,17 @@ async function analyseOne({
       parameters: plan.parameters,
       proposalReasoning: plan.reasoning,
     });
-  } catch (err) {
-    logger.warn({ err, vuln: vulnerability.id }, "failed to propose remediation");
-  }
+  });
+}
+
+function fallbackPlan(v: typeof schema.vulnerabilities.$inferSelect): RemediationPlan {
+  const hasFix = v.fixedVersions.length > 0;
+  return {
+    kind: hasFix ? "pr_bump" : "issue_ticket",
+    requires_approval: true,
+    parameters: hasFix ? { target_version: v.fixedVersions[0] } : { severity: v.severity },
+    reasoning: "Deterministic fallback remediation planner.",
+  };
 }
 
 function fallbackReasoning(
