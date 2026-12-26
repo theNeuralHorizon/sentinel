@@ -5,16 +5,16 @@
   "components": [
     {
       "ecosystem": "npm",
-      "name": "lodash",
-      "version": "4.17.11",
-      "purl": "pkg:npm/lodash@4.17.11",
+      "name": "left-pad",
+      "version": "",
+      "purl": "pkg:npm/left-pad@",
       "isTransitive": false
     },
     {
       "ecosystem": "npm",
-      "name": "left-pad",
-      "version": "",
-      "purl": "pkg:npm/left-pad@",
+      "name": "lodash",
+      "version": "4.17.11",
+      "purl": "pkg:npm/lodash@4.17.11",
       "isTransitive": false
     }
   ],

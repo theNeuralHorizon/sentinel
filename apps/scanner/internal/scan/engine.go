@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,6 +133,10 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 	if len(unread) > 0 {
 		return nil, fmt.Errorf("could not read every manifest: %w", errors.Join(unread...))
 	}
+
+	// The npm and MCP detectors read from maps, which Go walks in random order.
+	// Sorting makes two scans of the same folder give the same report.
+	slices.SortFunc(allComponents, func(a, b Component) int { return strings.Compare(a.Purl, b.Purl) })
 
 	// Vulnerability resolution: purely offline today (OSV mirror would plug in
 	// here). We include a small built-in catalog so demos produce real findings.
