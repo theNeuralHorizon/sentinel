@@ -108,7 +108,7 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 			continue
 		}
 		for _, folder := range folders {
-			if _, covered := workspaces[folder]; covered && d.Ecosystem() == EcosystemNPM && !hasNpmLock(folder) {
+			if _, covered := workspaces[folder]; covered && d.Ecosystem() == EcosystemNPM {
 				continue
 			}
 			found, err := d.Detect(ctx, folder)
