@@ -54,6 +54,8 @@ Trigger a scan. The API queues the scan (returns `202`), then runs it against th
 
 `kind` ∈ `full | incremental | drift | ml_bom`.
 
+The scan reads the manifests in `workDir` and in every folder below it, so a monorepo needs one scan. It skips `node_modules`, `vendor`, `site-packages`, `.git`, `testdata`, `fixtures` and `__fixtures__`. Links inside `workDir` are not followed. A manifest that cannot be read fails the scan, and the error names its folder.
+
 ### `GET /v1/scans/:id`
 Returns the scan row (status, counters, risk score).
 

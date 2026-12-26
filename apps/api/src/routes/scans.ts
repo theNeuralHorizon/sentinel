@@ -9,6 +9,7 @@ import { computeBaselineRisk, aggregateProjectRisk } from "@sentinel/shared";
 import { classifyLicense } from "@sentinel/shared";
 import { componentEmbeddingText, createDefaultEmbedder } from "@sentinel/ai";
 import type { Severity } from "@sentinel/shared";
+import { inBatches } from "../services/batches";
 import type { ScannerClient } from "../services/scanner";
 import { publishEvent } from "../services/events";
 import type { WsHub } from "../services/ws-hub";
@@ -22,6 +23,10 @@ type Vars = {
 };
 
 const scansRoute = new Hono<{ Variables: Vars }>();
+
+// Postgres takes at most 65,534 values in one statement, which is about 4,000
+// components. A large monorepo has more.
+const INSERT_BATCH_SIZE = 1000;
 
 const TriggerScanSchema = z.object({
   projectSlug: z.string().min(1),
@@ -125,7 +130,7 @@ async function executeScan(args: {
     const vectors = await embedder.embed(texts);
 
     // Bulk insert components + vulnerabilities in a single transaction.
-    // Two round-trips total instead of `2N + 1` — important on Render's
+    // One round-trip per batch instead of `2N + 1` — important on Render's
     // free Postgres tier where each query crosses a paid network hop.
     const componentValues = result.components.map((c, idx) => ({
       scanId: scan.id,
@@ -147,10 +152,10 @@ async function executeScan(args: {
     }));
 
     const { componentByPurl, vulnRows } = await db.transaction(async (tx) => {
-      const inserted =
-        componentValues.length > 0
-          ? await tx.insert(schema.components).values(componentValues).returning()
-          : [];
+      const inserted: (typeof schema.components.$inferSelect)[] = [];
+      for (const batch of inBatches(componentValues, INSERT_BATCH_SIZE)) {
+        inserted.push(...(await tx.insert(schema.components).values(batch).returning()));
+      }
       const byPurl = new Map(inserted.map((r) => [r.purl, r]));
 
       const vulnValues: (typeof schema.vulnerabilities.$inferInsert)[] = [];
@@ -193,10 +198,12 @@ async function executeScan(args: {
         });
       }
 
-      const inserted2 =
-        vulnValues.length > 0
-          ? await tx.insert(schema.vulnerabilities).values(vulnValues).returning({ id: schema.vulnerabilities.id })
-          : [];
+      const inserted2: { id: string }[] = [];
+      for (const batch of inBatches(vulnValues, INSERT_BATCH_SIZE)) {
+        inserted2.push(
+          ...(await tx.insert(schema.vulnerabilities).values(batch).returning({ id: schema.vulnerabilities.id })),
+        );
+      }
 
       return { componentByPurl: byPurl, vulnRows: inserted2 };
     });

@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +92,12 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 		return nil, fmt.Errorf("cannot scan folder: %s is a file", req.WorkDir)
 	}
 
+	folders, err := projectFolders(ctx, req.WorkDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot scan folder: %w", err)
+	}
+	workspaces := npmWorkspaces(folders)
+
 	ecoFilter := newEcosystemFilter(req.Ecosystems)
 
 	allComponents := make([]Component, 0, 128)
@@ -98,24 +107,36 @@ func (e *Engine) Scan(ctx context.Context, req Request) (*Result, error) {
 		if !ecoFilter.allows(string(d.Ecosystem())) {
 			continue
 		}
-		found, err := d.Detect(ctx, req.WorkDir)
-		if err != nil {
-			logger.Warn().Err(err).Str("ecosystem", string(d.Ecosystem())).Msg("detector failed")
-			unread = append(unread, err)
-			continue
-		}
-		for _, c := range found {
-			if _, dup := seen[c.Purl]; dup {
+		for _, folder := range folders {
+			if _, covered := workspaces[folder]; covered && d.Ecosystem() == EcosystemNPM && !hasNpmLock(folder) {
 				continue
 			}
-			seen[c.Purl] = struct{}{}
-			allComponents = append(allComponents, c)
+			found, err := d.Detect(ctx, folder)
+			if err != nil {
+				if rel, relErr := filepath.Rel(folders[0], folder); relErr == nil && rel != "." {
+					err = fmt.Errorf("in %s: %w", rel, err)
+				}
+				logger.Warn().Err(err).Str("ecosystem", string(d.Ecosystem())).Msg("detector failed")
+				unread = append(unread, err)
+				continue
+			}
+			for _, c := range found {
+				if _, dup := seen[c.Purl]; dup {
+					continue
+				}
+				seen[c.Purl] = struct{}{}
+				allComponents = append(allComponents, c)
+			}
 		}
 	}
 
 	if len(unread) > 0 {
 		return nil, fmt.Errorf("could not read every manifest: %w", errors.Join(unread...))
 	}
+
+	// The npm and MCP detectors read from maps, which Go walks in random order.
+	// Sorting makes two scans of the same folder give the same report.
+	slices.SortFunc(allComponents, func(a, b Component) int { return strings.Compare(a.Purl, b.Purl) })
 
 	// Vulnerability resolution: purely offline today (OSV mirror would plug in
 	// here). We include a small built-in catalog so demos produce real findings.
