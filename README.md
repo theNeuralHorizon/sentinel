@@ -406,6 +406,7 @@ Every arrow is a `FOREIGN KEY ... ON DELETE CASCADE`. Every `jsonb` field has a 
 | Feature | Status | Where |
 |---|---|---|
 | npm / pypi / go / cargo / maven detectors | ✅ Shipping | `apps/scanner/internal/scan/detectors*.go` |
+| npm, pnpm, Yarn and Bun lock files (text formats, not `bun.lockb`) | ✅ Shipping | `apps/scanner/internal/scan/npm_locks.go` |
 | HuggingFace model / dataset detector | ✅ Shipping | `detectors.go::mlModelDetector` |
 | MCP server detector (`.mcp.json`) | ✅ Shipping | `detectors.go::mcpDetector` |
 | CycloneDX 1.6 SBOM output | ✅ Shipping | `cyclonedx.go` |

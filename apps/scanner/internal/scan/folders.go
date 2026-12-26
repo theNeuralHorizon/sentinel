@@ -2,11 +2,8 @@ package scan
 
 import (
 	"context"
-	"encoding/json"
 	"io/fs"
-	"os"
 	"path/filepath"
-	"strings"
 )
 
 // Folders that say nothing about what a project depends on: installed copies of
@@ -51,30 +48,28 @@ func projectFolders(ctx context.Context, root string) ([]string, error) {
 }
 
 // npmWorkspaces returns the folders whose packages are already resolved by a
-// package-lock.json higher up. Reading their package.json as well would report
-// the lowest version of each range next to the version that is installed.
+// lock file higher up. Reading their package.json as well would report the
+// lowest version of each range next to the version that is installed.
+// A folder with a lock of its own is read anyway.
 // A lock that cannot be read is left for the npm detector to report.
 func npmWorkspaces(folders []string) map[string]struct{} {
 	covered := make(map[string]struct{})
+	var own []string
 	for _, folder := range folders {
-		b, err := os.ReadFile(filepath.Join(folder, "package-lock.json"))
+		lock, err := readNpmLock(folder)
+		if err == nil && lock == nil {
+			continue
+		}
+		own = append(own, folder)
 		if err != nil {
 			continue
 		}
-		var lock npmPackageLock
-		if json.Unmarshal(b, &lock) != nil {
-			continue
-		}
-		for key := range lock.Packages {
-			if key != "" && !strings.Contains(key, "node_modules/") {
-				covered[filepath.Join(folder, filepath.FromSlash(key))] = struct{}{}
-			}
+		for _, workspace := range lock.workspaces {
+			covered[filepath.Join(folder, filepath.FromSlash(workspace))] = struct{}{}
 		}
 	}
+	for _, folder := range own {
+		delete(covered, folder)
+	}
 	return covered
-}
-
-func hasNpmLock(folder string) bool {
-	_, err := os.Stat(filepath.Join(folder, "package-lock.json"))
-	return err == nil
 }

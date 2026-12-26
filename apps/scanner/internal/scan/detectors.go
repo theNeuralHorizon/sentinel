@@ -30,25 +30,11 @@ func DefaultDetectors() []Detector {
 	}
 }
 
-// ---------------- npm (package.json / package-lock.json v3) ------------------
+// ---------------- npm (package.json, lock files in npm_locks.go) -------------
 
 type npmDetector struct{}
 
 func (*npmDetector) Ecosystem() Ecosystem { return EcosystemNPM }
-
-type npmPackageLock struct {
-	Packages map[string]struct {
-		Version    string          `json:"version"`
-		Resolved   string          `json:"resolved"`
-		Integrity  string          `json:"integrity"`
-		License    json.RawMessage `json:"license"`
-		Dev        bool            `json:"dev"`
-		Optional   bool            `json:"optional"`
-		Peer       bool            `json:"peer"`
-		Link       bool            `json:"link"`
-		Dependencies map[string]string `json:"dependencies,omitempty"`
-	} `json:"packages"`
-}
 
 type npmManifest struct {
 	Name    string            `json:"name"`
@@ -61,47 +47,24 @@ type npmManifest struct {
 func (d *npmDetector) Detect(_ context.Context, root string) ([]Component, error) {
 	components := make([]Component, 0, 32)
 
-	// Prefer package-lock.json for accurate resolved versions.
-	lockPath := filepath.Join(root, "package-lock.json")
-	if _, err := os.Stat(lockPath); err == nil {
-		b, err := os.ReadFile(lockPath)
-		if err != nil {
-			return nil, err
-		}
-		var lock npmPackageLock
-		if err := json.Unmarshal(b, &lock); err != nil {
-			return nil, fmt.Errorf("parse package-lock.json: %w", err)
-		}
-		rootKey := ""
-		for path, pkg := range lock.Packages {
-			if path == "" {
-				rootKey = ""
-				continue
-			}
-			// The key is where npm puts the package, such as "node_modules/@scope/foo"
-			// or "node_modules/bar/node_modules/foo". A key without node_modules, or
-			// a link to one, is a workspace: the project's own code.
-			at := strings.LastIndex(path, "node_modules/")
-			if at < 0 || pkg.Link {
-				continue
-			}
-			name := path[at+len("node_modules/"):]
-			if name == "" {
-				continue
-			}
-			namespace, pkgName := splitScopedName(name)
-			purl := buildNpmPurl(namespace, pkgName, pkg.Version)
-			c := Component{
+	// Prefer a lock file, for accurate resolved versions.
+	lock, err := readNpmLock(root)
+	if err != nil {
+		return nil, err
+	}
+	if lock != nil {
+		for _, pkg := range lock.packages {
+			namespace, pkgName := splitScopedName(pkg.name)
+			components = append(components, Component{
 				Ecosystem:    EcosystemNPM,
 				Name:         pkgName,
-				Version:      pkg.Version,
-				Purl:         purl,
-				SourceURL:    pkg.Resolved,
-				HashSha256:   integrityToSHA256(pkg.Integrity),
-				License:      parseNpmLicense(pkg.License),
-				IsTransitive: path != rootKey,
-			}
-			components = append(components, c)
+				Version:      pkg.version,
+				Purl:         buildNpmPurl(namespace, pkgName, pkg.version),
+				SourceURL:    pkg.resolved,
+				HashSha256:   integrityToSHA256(pkg.integrity),
+				License:      pkg.license,
+				IsTransitive: true,
+			})
 		}
 		return components, nil
 	}
