@@ -43,8 +43,8 @@ All conditions must match (logical AND). Use multiple policies for OR.
 | `license` | component | `"AGPL-3.0"` |
 | `licenseRisk` | component | `"critical"` |
 | `isTransitive` | component | `true` |
-| `purl` | component | `"pkg:npm/lodash@4.17.11"` |
-| `componentName` | component | `"lodash"` |
+| `purl` | component | `"pkg:npm/lodash@4.17.11"`, with a scope `"pkg:npm/%40babel/core@7.20.5"` |
+| `componentName` | component | `"lodash"`, with a scope `"@babel/core"` |
 | `projectSlug` | scan | `"payments-api"` |
 | `scanKind` | scan | `"full"` |
 

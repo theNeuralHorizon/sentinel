@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,13 @@ func DefaultDetectors() []Detector {
 	}
 }
 
+// readManifest drops the byte order mark that some Windows editors put first.
+// JSON does not allow one, and elsewhere it hides the first line.
+func readManifest(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	return bytes.TrimPrefix(b, []byte("\ufeff")), err
+}
+
 // ---------------- npm (package.json, lock files in npm_locks.go) -------------
 
 type npmDetector struct{}
@@ -54,12 +62,11 @@ func (d *npmDetector) Detect(_ context.Context, root string) ([]Component, error
 	}
 	if lock != nil {
 		for _, pkg := range lock.packages {
-			namespace, pkgName := splitScopedName(pkg.name)
 			components = append(components, Component{
 				Ecosystem:    EcosystemNPM,
-				Name:         pkgName,
+				Name:         pkg.name,
 				Version:      pkg.version,
-				Purl:         buildNpmPurl(namespace, pkgName, pkg.version),
+				Purl:         buildNpmPurl(pkg.name, pkg.version),
 				SourceURL:    pkg.resolved,
 				HashSha256:   integrityToSHA256(pkg.integrity),
 				License:      pkg.license,
@@ -72,7 +79,7 @@ func (d *npmDetector) Detect(_ context.Context, root string) ([]Component, error
 	// Fallback: package.json alone — we only know declared deps, not versions.
 	pkgPath := filepath.Join(root, "package.json")
 	if _, err := os.Stat(pkgPath); err == nil {
-		b, err := os.ReadFile(pkgPath)
+		b, err := readManifest(pkgPath)
 		if err != nil {
 			return nil, err
 		}
@@ -84,12 +91,11 @@ func (d *npmDetector) Detect(_ context.Context, root string) ([]Component, error
 			if strings.HasPrefix(ver, "workspace:") {
 				continue // Another package of the same repository.
 			}
-			ns, pkgName := splitScopedName(name)
 			components = append(components, Component{
 				Ecosystem:    EcosystemNPM,
-				Name:         pkgName,
+				Name:         name,
 				Version:      stripSemverRange(ver),
-				Purl:         buildNpmPurl(ns, pkgName, stripSemverRange(ver)),
+				Purl:         buildNpmPurl(name, stripSemverRange(ver)),
 				IsTransitive: false,
 			})
 		}
@@ -113,11 +119,12 @@ func stripSemverRange(ver string) string {
 	return strings.TrimSpace(semverRangePrefix.ReplaceAllString(ver, ""))
 }
 
-func buildNpmPurl(namespace, name, version string) string {
-	// Purl spec: namespace is URL-encoded, including the leading @.
-	if namespace != "" {
-		return fmt.Sprintf("pkg:npm/%s/%s@%s",
-			url.PathEscape(namespace), url.PathEscape(name), url.PathEscape(version))
+func buildNpmPurl(fullName, version string) string {
+	scope, name := splitScopedName(fullName)
+	if scope != "" {
+		// The purl spec wants the @ of a scope encoded. PathEscape leaves it as is.
+		return fmt.Sprintf("pkg:npm/%%40%s/%s@%s",
+			url.PathEscape(scope[1:]), url.PathEscape(name), url.PathEscape(version))
 	}
 	return fmt.Sprintf("pkg:npm/%s@%s", url.PathEscape(name), url.PathEscape(version))
 }
@@ -159,7 +166,7 @@ func (d *pyPIDetector) Detect(_ context.Context, root string) ([]Component, erro
 	candidates := []string{"requirements.txt", "requirements-dev.txt", "requirements/prod.txt"}
 	for _, rel := range candidates {
 		path := filepath.Join(root, rel)
-		b, err := os.ReadFile(path)
+		b, err := readManifest(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -199,7 +206,7 @@ var goModRequire = regexp.MustCompile(`^\s*(?:require\s+)?([^\s]+)\s+(v[0-9][^\s
 func (d *goModDetector) Detect(_ context.Context, root string) ([]Component, error) {
 	components := make([]Component, 0, 16)
 	path := filepath.Join(root, "go.mod")
-	b, err := os.ReadFile(path)
+	b, err := readManifest(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return components, nil
@@ -277,7 +284,7 @@ type mlModelDetector struct{}
 func (*mlModelDetector) Ecosystem() Ecosystem { return EcosystemMLModel }
 
 func (d *mlModelDetector) Detect(_ context.Context, root string) ([]Component, error) {
-	b, err := os.ReadFile(filepath.Join(root, "sentinel-ai.json"))
+	b, err := readManifest(filepath.Join(root, "sentinel-ai.json"))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -334,7 +341,7 @@ func (d *mcpDetector) Detect(_ context.Context, root string) ([]Component, error
 	paths := []string{".mcp.json", "mcp.config.json", ".cursor/mcp.json"}
 	var components []Component
 	for _, rel := range paths {
-		b, err := os.ReadFile(filepath.Join(root, rel))
+		b, err := readManifest(filepath.Join(root, rel))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

@@ -107,7 +107,9 @@ func resolveVulnerabilities(components []Component) []VulnerabilityRef {
 			if v.Ecosystem != c.Ecosystem {
 				continue
 			}
-			if !strings.EqualFold(v.Name, c.Name) && !equalIgnoreScope(v.Name, c.Name) {
+			// @types/lodash is another package than lodash.
+			ignoreScope := c.Ecosystem != EcosystemNPM && equalIgnoreScope(v.Name, c.Name)
+			if !strings.EqualFold(v.Name, c.Name) && !ignoreScope {
 				continue
 			}
 			if !anyPrefix(c.Version, v.VulnerableRanges) {

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -25,7 +24,7 @@ func (*cargoDetector) Ecosystem() Ecosystem { return EcosystemCargo }
 // state machine is more robust than pulling in a full TOML parser.
 func (d *cargoDetector) Detect(_ context.Context, root string) ([]Component, error) {
 	lock := filepath.Join(root, "Cargo.lock")
-	b, err := os.ReadFile(lock)
+	b, err := readManifest(lock)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -104,7 +103,7 @@ var mavenPropRef = regexp.MustCompile(`\$\{[^}]+\}`)
 
 func (d *mavenDetector) Detect(_ context.Context, root string) ([]Component, error) {
 	path := filepath.Join(root, "pom.xml")
-	b, err := os.ReadFile(path)
+	b, err := readManifest(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil

@@ -68,7 +68,7 @@ func TestScanOfMonorepo(t *testing.T) {
 				"apps/other/package.json": `{"dependencies": {"left-pad": "1.3.0", "web": "workspace:*"}}`,
 			},
 			want: []string{
-				"pkg:npm/@scope/old@1.0.0",
+				"pkg:npm/%40scope/old@1.0.0",
 				"pkg:npm/left-pad@1.3.0",
 				"pkg:npm/lodash@4.17.11",
 				"pkg:npm/lodash@4.17.21",

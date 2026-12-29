@@ -11,7 +11,7 @@ func TestNpmLockFormats(t *testing.T) {
 	// Every lock holds the same three packages: a scoped one, one nested or used
 	// twice, and one installed under another name.
 	want := []string{
-		"pkg:npm/@babel/core@7.20.5",
+		"pkg:npm/%40babel/core@7.20.5",
 		"pkg:npm/lodash@4.17.11",
 		"pkg:npm/minimist@1.2.0",
 	}
