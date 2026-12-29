@@ -142,7 +142,7 @@ jobs:
       - name: Seed
         run: bun run scripts/seed.ts
 
-      - name: Risk worker against Postgres
+      - name: Risk worker and approvals against Postgres
         env:
           SENTINEL_TEST_DATABASE_URL: postgres://sentinel:sentinel@localhost:5432/sentinel
-        run: bun test apps/analyzer
+        run: bun test apps/analyzer apps/api/test/remediations.test.ts
