@@ -14,6 +14,7 @@ import (
 type cdxComponent struct {
 	BOMRef     string         `json:"bom-ref"`
 	Type       string         `json:"type"`
+	Group      string         `json:"group,omitempty"`
 	Name       string         `json:"name"`
 	Version    string         `json:"version"`
 	Purl       string         `json:"purl"`
@@ -141,6 +142,9 @@ func RenderCycloneDX(req Request, components []Component, vulns []VulnerabilityR
 			Version: c.Version,
 			Purl:    c.Purl,
 			CPE:     c.CPE,
+		}
+		if c.Ecosystem == EcosystemNPM {
+			cc.Group, cc.Name = splitScopedName(c.Name)
 		}
 		if c.Supplier != "" {
 			cc.Supplier = &cdxSupplier{Name: c.Supplier}

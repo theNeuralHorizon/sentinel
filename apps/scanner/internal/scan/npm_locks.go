@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -43,7 +42,7 @@ var npmLockReaders = []struct {
 // readNpmLock returns nil when the folder has no lock file.
 func readNpmLock(folder string) (*npmLock, error) {
 	for _, reader := range npmLockReaders {
-		b, err := os.ReadFile(filepath.Join(folder, reader.file))
+		b, err := readManifest(filepath.Join(folder, reader.file))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -415,7 +414,7 @@ func parseYarnLock(b []byte, folder string) (npmLock, error) {
 
 // declaredWorkspaces expands the "workspaces" patterns of a package.json.
 func declaredWorkspaces(folder string) ([]string, error) {
-	b, err := os.ReadFile(filepath.Join(folder, "package.json"))
+	b, err := readManifest(filepath.Join(folder, "package.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
